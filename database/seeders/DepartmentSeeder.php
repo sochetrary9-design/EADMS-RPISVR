@@ -1,0 +1,99 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\Department;
+use Illuminate\Database\Seeder;
+
+/**
+ * DepartmentSeeder
+ *
+ * Seeds the initial departments of RPITSSVR (Techo Sen Svay Rieng Regional Polytechnic Institute).
+ * These represent the core administrative offices and academic departments.
+ */
+class DepartmentSeeder extends Seeder
+{
+    public function run(): void
+    {
+        $departments = [
+            // [OFFICES / ការិយាល័យ]
+            [
+                'department_name' => 'ការិយាល័យរដ្ឋបាល និងបុគ្គលិក',
+                'code'            => 'ADMIN', // Keeping ADMIN code for UserSeeder compatibility
+                'description'     => 'Administration and Personnel Office',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ការិយាល័យហិរញ្ញវត្ថុ',
+                'code'            => 'FIN',
+                'description'     => 'Finance Office',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ការិយាល័យសិក្សា',
+                'code'            => 'ACAD',
+                'description'     => 'Academic Affairs Office',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ការិយាល័យស្រាវជ្រាវ និងទំនាក់ទំនង',
+                'code'            => 'RPR',
+                'description'     => 'Research and Public Relations Office',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ការិយាល័យធានាគុណភាពផ្ទៃក្នុង',
+                'code'            => 'IQA',
+                'description'     => 'Internal Quality Assurance Office',
+                'status'          => 'active',
+            ],
+
+            // [DEPARTMENTS / ដេប៉ាតឺម៉ង់]
+            [
+                'department_name' => 'ដេប៉ាតឺម៉ង់អគ្គិសនី',
+                'code'            => 'ELEC',
+                'description'     => 'Department of Electrical Engineering',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ដេប៉ាតឺម៉ង់យន្តសាស្រ្តរថយន្ត',
+                'code'            => 'AUTO',
+                'description'     => 'Department of Automotive Mechanics',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ដេប៉ាតឺម៉ង់អក្សរសាស្រ្តអង់គ្លេស',
+                'code'            => 'ENG',
+                'description'     => 'Department of English Literature',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ដេប៉ាតឺម៉ង់វិទ្យាសាស្ត្រកុំព្យូទ័រ',
+                'code'            => 'IT-SW', // Keeping IT-SW code for UserSeeder compatibility
+                'description'     => 'Department of Computer Science',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ដេប៉ាតឺម៉ង់គណនេយ្យ',
+                'code'            => 'ACC',
+                'description'     => 'Department of Accounting',
+                'status'          => 'active',
+            ],
+            [
+                'department_name' => 'ដេប៉ាតឺម៉ង់វិទ្យាសាស្រ្តនិងវេជ្ជសាស្រ្តសត្វ',
+                'code'            => 'VET',
+                'description'     => 'Department of Animal Science and Veterinary Medicine',
+                'status'          => 'active',
+            ],
+        ];
+
+        foreach ($departments as $dept) {
+            Department::updateOrCreate(
+                ['code' => $dept['code']],
+                $dept
+            );
+        }
+
+        $this->command->info('✅  Departments seeded: ' . count($departments) . ' organizational units updated/created.');
+    }
+}
