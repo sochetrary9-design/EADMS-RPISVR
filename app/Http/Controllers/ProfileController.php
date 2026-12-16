@@ -20,7 +20,6 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProfileController extends Controller
@@ -765,20 +764,37 @@ class ProfileController extends Controller
             return $this->missingFileResponse($request);
         }
 
-        $downloadName  = $this->sanitizeDownloadFilename($originalName, $relativePath);
-        $asciiFallback = trim(str_replace('%', '', Str::ascii($downloadName)));
-        $headers       = [];
-
-        if (trim($asciiFallback, ' .') === '') {
-            $ext = pathinfo($relativePath, PATHINFO_EXTENSION) ?: 'pdf';
-            $headers['Content-Disposition'] = HeaderUtils::makeDisposition(
-                HeaderUtils::DISPOSITION_ATTACHMENT,
-                $downloadName,
-                'document.' . $ext
-            );
+        $fullPath = Storage::disk($disk)->path($relativePath);
+        if (!is_file($fullPath)) {
+            return $this->missingFileResponse($request);
         }
 
-        return Storage::disk($disk)->download($relativePath, $downloadName, $headers);
+        $cleanName     = $this->sanitizeDownloadFilename($originalName, $relativePath);
+        $encodedUtf8   = rawurlencode($cleanName);
+        $ext           = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION) ?: pathinfo($cleanName, PATHINFO_EXTENSION) ?: 'pdf');
+        $asciiFallback = 'document.' . $ext;
+
+        $isPdf = $ext === 'pdf' || strtolower(pathinfo($cleanName, PATHINFO_EXTENSION)) === 'pdf';
+        $contentType = $isPdf
+            ? 'application/pdf'
+            : (@mime_content_type($fullPath) ?: (Storage::disk($disk)->mimeType($relativePath) ?: 'application/octet-stream'));
+
+        while (ob_get_level() > 0) {
+            @ob_end_clean();
+        }
+
+        $disposition = "attachment; filename=\"{$asciiFallback}\"; filename*=UTF-8''{$encodedUtf8}";
+
+        $response = response()->download($fullPath, $asciiFallback, [
+            'Content-Type'           => $contentType,
+            'Content-Disposition'    => $disposition,
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+
+        // ResponseFactory::download() calls setContentDisposition() with $asciiFallback, which strips filename*=UTF-8''.
+        $response->headers->set('Content-Disposition', $disposition);
+
+        return $response;
     }
 
     /**
