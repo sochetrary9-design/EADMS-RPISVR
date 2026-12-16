@@ -13,12 +13,14 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProfileController extends Controller
@@ -106,7 +108,7 @@ class ProfileController extends Controller
 
             $rawTitle      = is_array($titles) ? trim((string) ($titles[$idx] ?? '')) : '';
             $originalName  = $file->getClientOriginalName();
-            $path          = $file->store('staff_documents/' . $profile->profile_id, 'public');
+            $path          = $this->storeFileWithSafeUuid($file, 'staff_documents/' . $profile->profile_id, 'pdf');
             $storedPaths[] = $path;
 
             $document = StaffDocument::create([
@@ -142,6 +144,17 @@ class ProfileController extends Controller
         }
 
         return $storedPaths;
+    }
+
+    /**
+     * Store an uploaded file with a safe ASCII UUID filename on the public disk.
+     */
+    private function storeFileWithSafeUuid(UploadedFile $file, string $directory, string $fallbackExtension = 'pdf'): string
+    {
+        $rawExt  = (string) ($file->guessExtension() ?: $file->getClientOriginalExtension() ?: $fallbackExtension);
+        $safeExt = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', $rawExt) ?: $fallbackExtension);
+
+        return $file->storeAs($directory, Str::uuid() . '.' . $safeExt, 'public');
     }
 
     /**
@@ -321,8 +334,10 @@ class ProfileController extends Controller
                 }
 
                 if ($request->hasFile('cv_file')) {
-                    $storedCv = $request->file('cv_file')->store('cvs', 'public');
+                    $cvFile = $request->file('cv_file');
+                    $storedCv = $this->storeFileWithSafeUuid($cvFile, 'cvs', 'pdf');
                     $profile->cv_file = $storedCv;
+                    $profile->cv_original_name = $cvFile->getClientOriginalName();
                 }
 
                 $profile->save();
@@ -331,7 +346,7 @@ class ProfileController extends Controller
                 if ($storedCv) {
                     $filledFields = array_values(array_unique(array_merge(
                         $filledFields,
-                        $this->autoFillFromPdfRelativePath($storedCv, $profile, $user, null, false, empty($storedDocs) ? $forceFields : [])
+                        $this->autoFillFromPdfRelativePath($storedCv, $profile, $user, $profile->cv_original_name, false, empty($storedDocs) ? $forceFields : [])
                     )));
                 }
 
@@ -464,8 +479,10 @@ class ProfileController extends Controller
                 }
 
                 if ($request->hasFile('cv_file')) {
-                    $newCv = $request->file('cv_file')->store('cvs', 'public');
+                    $cvFile = $request->file('cv_file');
+                    $newCv = $this->storeFileWithSafeUuid($cvFile, 'cvs', 'pdf');
                     $profile->cv_file = $newCv;
+                    $profile->cv_original_name = $cvFile->getClientOriginalName();
                 }
 
                 $profile->save();
@@ -474,7 +491,7 @@ class ProfileController extends Controller
                 if ($newCv) {
                     $filledFields = array_values(array_unique(array_merge(
                         $filledFields,
-                        $this->autoFillFromPdfRelativePath($newCv, $profile, $user)
+                        $this->autoFillFromPdfRelativePath($newCv, $profile, $user, $profile->cv_original_name)
                     )));
                 }
 
@@ -585,7 +602,7 @@ class ProfileController extends Controller
                 404
             );
             $relativePath = $profile->cv_file;
-            $docName      = basename($relativePath);
+            $docName      = $profile->cv_original_name ?: basename($relativePath);
         } else {
             $document = StaffDocument::where('profile_id', $profile->profile_id)->findOrFail($docId);
             abort_unless($document->isPdf() && Storage::disk('public')->exists($document->file_path), 404);
@@ -657,37 +674,179 @@ class ProfileController extends Controller
     }
 
     /**
+     * Resolve which configured disk holds the given relative file path.
+     */
+    private function resolveStorageDisk(?string $relativePath): ?string
+    {
+        if (!$relativePath) {
+            return null;
+        }
+
+        foreach (['public', 'local'] as $disk) {
+            if (Storage::disk($disk)->exists($relativePath)) {
+                return $disk;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Return a clean JSON or lightweight HTML 404 response suitable for iframe preview contexts.
+     */
+    private function missingFileResponse(Request $request)
+    {
+        $message = __('Requested document was not found on storage.');
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $message], 404);
+        }
+
+        $html = '<!DOCTYPE html><html lang="km"><head><meta charset="utf-8"><title>404</title></head>'
+            . '<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#334155;">'
+            . '<div style="text-align:center;padding:24px;max-width:420px;">'
+            . '<p style="margin:0 0 6px;font-size:15px;font-weight:600;color:#0f172a;">404 — Not Found</p>'
+            . '<p style="margin:0;font-size:13px;color:#64748b;">' . e($message) . '</p>'
+            . '</div></body></html>';
+
+        return response($html, 404, [
+            'Content-Type'    => 'text/html; charset=UTF-8',
+            'X-Frame-Options' => 'SAMEORIGIN',
+        ]);
+    }
+
+    /**
+     * Sanitize a display filename for safe HTTP header usage while preserving Unicode characters.
+     */
+    private function sanitizeDownloadFilename(?string $originalName, string $relativePath): string
+    {
+        $cleaned = preg_replace('/[\x00-\x1F\x7F\/\\\\"]+/', '_', trim((string) $originalName));
+
+        return $cleaned !== null && $cleaned !== '' ? $cleaned : basename($relativePath);
+    }
+
+    /**
+     * Stream a stored file inline with encoded UTF-8 Content-Disposition and same-origin framing headers.
+     */
+    private function serveInlinePreview(Request $request, ?string $relativePath, ?string $originalName, bool $forcePdf = false)
+    {
+        $disk = $this->resolveStorageDisk($relativePath);
+        if (!$disk || !$relativePath) {
+            return $this->missingFileResponse($request);
+        }
+
+        $fullPath    = Storage::disk($disk)->path($relativePath);
+        $safeName    = $this->sanitizeDownloadFilename($originalName, $relativePath);
+        $encodedName = rawurlencode($safeName);
+
+        $isPdf = $forcePdf
+            || strtolower(pathinfo($relativePath, PATHINFO_EXTENSION)) === 'pdf'
+            || strtolower(pathinfo($safeName, PATHINFO_EXTENSION)) === 'pdf';
+
+        $contentType = $isPdf
+            ? 'application/pdf'
+            : (Storage::disk($disk)->mimeType($relativePath) ?: 'application/octet-stream');
+
+        return response()->file($fullPath, [
+            'Content-Type'        => $contentType,
+            'Content-Disposition' => 'inline; filename="' . $encodedName . '"; filename*=UTF-8\'\'' . $encodedName,
+            'X-Frame-Options'     => 'SAMEORIGIN',
+            'Cache-Control'       => 'private, max-age=0, must-revalidate',
+        ]);
+    }
+
+    /**
+     * Force-download a stored file with its original UTF-8 filename.
+     */
+    private function serveDownload(Request $request, ?string $relativePath, ?string $originalName)
+    {
+        $disk = $this->resolveStorageDisk($relativePath);
+        if (!$disk || !$relativePath) {
+            return $this->missingFileResponse($request);
+        }
+
+        $downloadName  = $this->sanitizeDownloadFilename($originalName, $relativePath);
+        $asciiFallback = trim(str_replace('%', '', Str::ascii($downloadName)));
+        $headers       = [];
+
+        if (trim($asciiFallback, ' .') === '') {
+            $ext = pathinfo($relativePath, PATHINFO_EXTENSION) ?: 'pdf';
+            $headers['Content-Disposition'] = HeaderUtils::makeDisposition(
+                HeaderUtils::DISPOSITION_ATTACHMENT,
+                $downloadName,
+                'document.' . $ext
+            );
+        }
+
+        return Storage::disk($disk)->download($relativePath, $downloadName, $headers);
+    }
+
+    /**
+     * Stream the staff profile CV PDF inline for modal preview.
+     */
+    public function previewCv(Request $request, $id)
+    {
+        $user    = User::with('profile')->find($id);
+        $profile = $user?->profile;
+
+        if (!$profile || !$profile->cv_file) {
+            return $this->missingFileResponse($request);
+        }
+
+        return $this->serveInlinePreview($request, $profile->cv_file, $profile->cv_original_name, true);
+    }
+
+    /**
+     * Download the staff profile CV PDF with its original filename.
+     */
+    public function downloadCv(Request $request, $id)
+    {
+        $user    = User::with('profile')->find($id);
+        $profile = $user?->profile;
+
+        if (!$profile || !$profile->cv_file) {
+            return $this->missingFileResponse($request);
+        }
+
+        return $this->serveDownload($request, $profile->cv_file, $profile->cv_original_name);
+    }
+
+    /**
      * Stream an uploaded staff document inline for preview in modal.
      */
-    public function previewDocument($id, $docId)
+    public function previewDocument(Request $request, $id, $docId)
     {
-        $user = User::with('profile')->findOrFail($id);
-        $profile = $user->profile;
-        abort_unless($profile, 404);
+        $user    = User::with('profile')->find($id);
+        $profile = $user?->profile;
+        if (!$profile) {
+            return $this->missingFileResponse($request);
+        }
 
-        $document = StaffDocument::where('profile_id', $profile->profile_id)->findOrFail($docId);
-        abort_unless(Storage::disk('public')->exists($document->file_path), 404);
+        $document = StaffDocument::where('profile_id', $profile->profile_id)->find($docId);
+        if (!$document) {
+            return $this->missingFileResponse($request);
+        }
 
-        $safeName = str_replace(['"', "\r", "\n"], '', $document->original_name);
-
-        return Storage::disk('public')->response($document->file_path, $safeName, [
-            'Content-Disposition' => 'inline; filename="' . $safeName . '"',
-        ]);
+        return $this->serveInlinePreview($request, $document->file_path, $document->original_name, $document->isPdf());
     }
 
     /**
      * Download an uploaded staff document with its original filename.
      */
-    public function downloadDocument($id, $docId)
+    public function downloadDocument(Request $request, $id, $docId)
     {
-        $user = User::with('profile')->findOrFail($id);
-        $profile = $user->profile;
-        abort_unless($profile, 404);
+        $user    = User::with('profile')->find($id);
+        $profile = $user?->profile;
+        if (!$profile) {
+            return $this->missingFileResponse($request);
+        }
 
-        $document = StaffDocument::where('profile_id', $profile->profile_id)->findOrFail($docId);
-        abort_unless(Storage::disk('public')->exists($document->file_path), 404);
+        $document = StaffDocument::where('profile_id', $profile->profile_id)->find($docId);
+        if (!$document) {
+            return $this->missingFileResponse($request);
+        }
 
-        return Storage::disk('public')->download($document->file_path, $document->original_name);
+        return $this->serveDownload($request, $document->file_path, $document->original_name);
     }
 
     /**

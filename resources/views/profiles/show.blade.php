@@ -98,9 +98,9 @@
                 </div>
             </div>
 
-            @if($user->profile->cv_url)
+            @if($user->profile->cv_file)
             <div class="border-t border-slate-100 dark:border-slate-700 pt-4">
-                <a href="{{ $user->profile->cv_url }}" target="_blank" download class="btn-primary w-full inline-flex justify-center items-center gap-2 font-khmer text-xs py-2.5">
+                <a href="{{ route('profiles.cv.download', $user->user_id) }}" class="btn-primary w-full inline-flex justify-center items-center gap-2 font-khmer text-xs py-2.5">
                     <i data-lucide="download" class="w-4 h-4"></i>
                     {{ __('ទាញយក CV / សញ្ញាបត្រ') }}
                 </a>
@@ -174,7 +174,9 @@
                 $canManageProfileDocs = in_array(auth()->user()?->role?->role_name, ['admin', 'director', 'deputy_director', 'admin_staff'], true)
                     || (int) auth()->id() === (int) $user->user_id;
                 $staffDocuments = $user->profile->documents ?? collect();
-                $legacyCvUrl = $user->profile->cv_url;
+                $legacyCvPreviewUrl = $user->profile->cv_file ? route('profiles.cv.preview', $user->user_id) : null;
+                $legacyCvDownloadUrl = $user->profile->cv_file ? route('profiles.cv.download', $user->user_id) : null;
+                $legacyCvDisplayName = $user->profile->cv_display_name;
                 $hasUploadErrors = isset($errors) && ($errors->has('documents') || $errors->has('documents.*') || $errors->has('doc_types.*'));
                 $docBadgeStyles = [
                     'cv_sheet'          => 'bg-emerald-50 text-[#027658] border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800',
@@ -200,7 +202,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                         <p class="text-xs text-slate-500 dark:text-slate-400 font-khmer">
                             {{ __('ឯកសារសរុប៖') }}
-                            <span class="font-bold text-slate-800 dark:text-slate-200">{{ $staffDocuments->count() + ($legacyCvUrl ? 1 : 0) }}</span>
+                            <span class="font-bold text-slate-800 dark:text-slate-200">{{ $staffDocuments->count() + ($legacyCvPreviewUrl ? 1 : 0) }}</span>
                         </p>
 
                         @if($canManageProfileDocs)
@@ -213,7 +215,7 @@
                         @endif
                     </div>
 
-                    @if($staffDocuments->isEmpty() && !$legacyCvUrl)
+                    @if($staffDocuments->isEmpty() && !$legacyCvPreviewUrl)
                         <div class="rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-8 text-center">
                             <i data-lucide="file-text" class="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2.5"></i>
                             <p class="text-sm font-medium text-slate-600 dark:text-slate-300 font-khmer">
@@ -309,7 +311,7 @@
                                 </div>
                             @endforeach
 
-                            @if($legacyCvUrl)
+                            @if($legacyCvPreviewUrl)
                                 <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                     <div class="flex items-start gap-3 min-w-0">
                                         <div class="w-10 h-10 rounded-lg shrink-0 flex items-center justify-center bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400">
@@ -319,18 +321,18 @@
                                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold font-khmer border {{ $docBadgeStyles['cv_sheet'] }} mb-1">
                                                 {{ __('សន្លឹកប្រវត្តិរូប (CV / Profile Sheet)') }}
                                             </span>
-                                            <p class="text-sm font-bold text-slate-800 dark:text-slate-100 font-khmer truncate">
-                                                {{ basename((string) $user->profile->cv_file) }}
+                                            <p class="text-sm font-bold text-slate-800 dark:text-slate-100 font-khmer truncate" title="{{ $legacyCvDisplayName }}">
+                                                {{ $legacyCvDisplayName }}
                                             </p>
                                         </div>
                                     </div>
                                     <div class="flex flex-wrap items-center gap-2 shrink-0">
                                         <button type="button"
                                                 @click="openPreview({
-                                                    title: @js(basename((string) $user->profile->cv_file)),
+                                                    title: @js($legacyCvDisplayName),
                                                     typeLabel: @js(__('សន្លឹកប្រវត្តិរូប (CV / Profile Sheet)')),
-                                                    previewUrl: @js($legacyCvUrl),
-                                                    downloadUrl: @js($legacyCvUrl),
+                                                    previewUrl: @js($legacyCvPreviewUrl),
+                                                    downloadUrl: @js($legacyCvDownloadUrl),
                                                     isImage: false,
                                                     isPdf: true
                                                 })"
@@ -338,8 +340,7 @@
                                             <i data-lucide="eye" class="w-3.5 h-3.5"></i>
                                             {{ __('មើលផ្ទាល់ (Preview)') }}
                                         </button>
-                                        <a href="{{ $legacyCvUrl }}"
-                                           download
+                                        <a href="{{ $legacyCvDownloadUrl }}"
                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold font-khmer bg-emerald-50 hover:bg-emerald-100 text-[#027658] dark:bg-emerald-900/30 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition">
                                             <i data-lucide="download" class="w-3.5 h-3.5"></i>
                                             {{ __('ទាញយក (Download)') }}
@@ -377,7 +378,6 @@
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
                                 <a :href="previewDoc.downloadUrl"
-                                   download
                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold font-khmer bg-[#027658] hover:bg-[#025c44] text-white transition">
                                     <i data-lucide="download" class="w-3.5 h-3.5"></i>
                                     {{ __('ទាញយក') }}
@@ -391,16 +391,16 @@
                         </div>
 
                         <div class="p-4 bg-slate-100 dark:bg-slate-950 flex-1 overflow-auto flex items-center justify-center">
-                            <template x-if="previewDoc.isImage">
+                            <template x-if="previewOpen && previewDoc.isImage">
                                 <img :src="previewDoc.previewUrl" :alt="previewDoc.title" class="max-h-[72vh] w-auto rounded-lg shadow object-contain">
                             </template>
-                            <template x-if="previewDoc.isPdf">
+                            <template x-if="previewOpen && previewDoc.isPdf">
                                 <iframe :src="previewDoc.previewUrl" class="w-full h-[72vh] rounded-lg border border-slate-200 dark:border-slate-700 bg-white"></iframe>
                             </template>
-                            <template x-if="!previewDoc.isImage && !previewDoc.isPdf">
+                            <template x-if="previewOpen && !previewDoc.isImage && !previewDoc.isPdf">
                                 <div class="text-center py-12">
                                     <p class="text-sm font-khmer text-slate-600 dark:text-slate-300 mb-3">{{ __('មិនអាចមើលផ្ទាល់សម្រាប់ប្រភេទឯកសារនេះបានទេ។ សូមទាញយកដើម្បីបើកមើល។') }}</p>
-                                    <a :href="previewDoc.downloadUrl" download class="btn-primary font-khmer inline-flex items-center gap-2">
+                                    <a :href="previewDoc.downloadUrl" class="btn-primary font-khmer inline-flex items-center gap-2">
                                         <i data-lucide="download" class="w-4 h-4"></i>
                                         {{ __('ទាញយក (Download)') }}
                                     </a>

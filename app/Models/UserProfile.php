@@ -25,6 +25,7 @@ class UserProfile extends Model
         'join_date',
         'avatar',
         'cv_file',
+        'cv_original_name',
     ];
 
     protected function casts(): array
@@ -54,8 +55,17 @@ class UserProfile extends Model
     
     public function getCvUrlAttribute(): ?string
     {
-        return $this->cv_file
-            ? asset('storage/' . $this->cv_file)
+        return $this->cv_file && $this->user_id
+            ? route('profiles.cv.preview', $this->user_id)
             : null;
+    }
+
+    public function getCvDisplayNameAttribute(): ?string
+    {
+        if (!$this->cv_file) {
+            return null;
+        }
+
+        return $this->cv_original_name ?: basename((string) $this->cv_file);
     }
 }

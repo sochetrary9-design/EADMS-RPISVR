@@ -89,6 +89,8 @@ Route::middleware('auth')->group(function () {
     Route::post('profiles/{id}/clear-fields', [\App\Http\Controllers\ProfileController::class, 'clearFields'])->name('profiles.clear-fields');
     Route::post('profiles/{id}/documents', [\App\Http\Controllers\ProfileController::class, 'storeDocuments'])->name('profiles.documents.store');
     Route::post('profiles/{id}/documents/{docId}/extract', [\App\Http\Controllers\ProfileController::class, 'extractFromDocument'])->name('profiles.documents.extract');
+    Route::get('profiles/{id}/cv/preview', [\App\Http\Controllers\ProfileController::class, 'previewCv'])->name('profiles.cv.preview');
+    Route::get('profiles/{id}/cv/download', [\App\Http\Controllers\ProfileController::class, 'downloadCv'])->name('profiles.cv.download');
     Route::get('profiles/{id}/documents/{docId}/preview', [\App\Http\Controllers\ProfileController::class, 'previewDocument'])->name('profiles.documents.preview');
     Route::get('profiles/{id}/documents/{docId}/download', [\App\Http\Controllers\ProfileController::class, 'downloadDocument'])->name('profiles.documents.download');
     Route::delete('profiles/{id}/documents/{docId}', [\App\Http\Controllers\ProfileController::class, 'destroyDocument'])->name('profiles.documents.destroy');
